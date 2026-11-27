@@ -278,3 +278,27 @@ const png = Buffer.concat([
 mkdirSync(OUT_DIR, { recursive: true });
 writeFileSync(OUT_PATH, png);
 console.log(`wrote ${OUT_PATH}: ${png.length} bytes, ${W}x${H}`);
+
+// Validation gate: re-read what was written and prove it satisfies the
+// competition gate before reporting success — whole PNG, at most 1 MiB,
+// exactly 1024x1024, ending in a complete IEND chunk.
+function fail(message: string): never {
+  console.error(`validation failed: ${message}`);
+  process.exit(1);
+}
+const back = readFileSync(OUT_PATH);
+if (back.length > 1048576) fail(`entry.png is ${back.length} bytes, over the 1 MiB limit`);
+if (back.length < 33) fail("entry.png is too short to hold an IHDR chunk");
+if (!back.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+  fail("entry.png does not start with the PNG signature");
+}
+if (back.readUInt32BE(8) !== 13 || back.subarray(12, 16).toString("ascii") !== "IHDR") {
+  fail("first chunk is not a 13-byte IHDR");
+}
+const outW = back.readUInt32BE(16);
+const outH = back.readUInt32BE(20);
+if (outW !== 1024 || outH !== 1024) fail(`image is ${outW}x${outH}, expected 1024x1024`);
+if (back.subarray(back.length - 8, back.length - 4).toString("ascii") !== "IEND" || back.readUInt32BE(back.length - 12) !== 0) {
+  fail("entry.png does not end with a complete IEND chunk");
+}
+console.log(`validated ${OUT_PATH}: whole PNG, ${back.length} bytes, ${outW}x${outH}`);
